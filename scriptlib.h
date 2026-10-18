@@ -669,6 +669,11 @@ public:
 	static int32_t debug_reload_field_end(lua_State *L);
 	static int32_t debug_set_ai_name(lua_State *L);
 	static int32_t debug_show_hint(lua_State *L);
+	static int32_t debug_set_activity_count(lua_State *L);
+	static int32_t debug_set_summon_count(lua_State *L);
+	static int32_t debug_set_turn_count(lua_State *L);
+	static int32_t debug_get_count_limit_effects(lua_State *L);
+	static int32_t debug_get_effect_count_info(lua_State *L);
 	static void open_debuglib(lua_State *L);
 };
 

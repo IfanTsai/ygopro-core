@@ -12,7 +12,9 @@
 #include "card.h"
 #include "effect.h"
 #include "ocgapi.h"
+#include <algorithm>
 #include <cstring>
+#include <vector>
 #include <lauxlib.h>
 #include <lua.h>
 
@@ -201,6 +203,99 @@ int32_t scriptlib::debug_show_hint(lua_State *L) {
 	return 0;
 }
 
+// Preset turn state for puzzles and mid-turn setups: activity counts, normal summon count and turn count,
+// plus queries for a card's count-limited effects. Adds functions only; duel logic is unchanged.
+int32_t scriptlib::debug_set_activity_count(lua_State *L) {
+	check_param_count(L, 3);
+	duel* pduel = interpreter::get_duel_info(L);
+	int32_t playerid = (int32_t)lua_tointeger(L, 1);
+	int32_t activity = (int32_t)lua_tointeger(L, 2);
+	int32_t count = (int32_t)lua_tointeger(L, 3);
+	if (!check_playerid(playerid))
+		return 0;
+	if (count < 0)
+		count = 0;
+	if (count > 255)
+		count = 255;
+	auto& core = pduel->game_field->core;
+	switch (activity) {
+	case ACTIVITY_SUMMON:
+		core.summon_state_count[playerid] = (uint8_t)count;
+		break;
+	case ACTIVITY_NORMALSUMMON:
+		core.normalsummon_state_count[playerid] = (uint8_t)count;
+		break;
+	case ACTIVITY_SPSUMMON:
+		core.spsummon_state_count[playerid] = (uint8_t)count;
+		break;
+	case ACTIVITY_FLIPSUMMON:
+		core.flipsummon_state_count[playerid] = (uint8_t)count;
+		break;
+	case ACTIVITY_ATTACK:
+		core.attack_state_count[playerid] = (uint8_t)count;
+		break;
+	case ACTIVITY_BATTLE_PHASE:
+		core.battle_phase_count[playerid] = (uint8_t)count;
+		break;
+	default:
+		break;
+	}
+	return 0;
+}
+int32_t scriptlib::debug_set_summon_count(lua_State *L) {
+	check_param_count(L, 2);
+	duel* pduel = interpreter::get_duel_info(L);
+	int32_t playerid = (int32_t)lua_tointeger(L, 1);
+	int32_t count = (int32_t)lua_tointeger(L, 2);
+	if (!check_playerid(playerid))
+		return 0;
+	if (count < 0)
+		count = 0;
+	if (count > 255)
+		count = 255;
+	pduel->game_field->core.summon_count[playerid] = (uint8_t)count;
+	return 0;
+}
+int32_t scriptlib::debug_set_turn_count(lua_State *L) {
+	check_param_count(L, 1);
+	duel* pduel = interpreter::get_duel_info(L);
+	int32_t turn = (int32_t)lua_tointeger(L, 1);
+	if (turn < 1 || turn > 0xffff)
+		return 0;
+	auto& infos = pduel->game_field->infos;
+	uint8_t tp = infos.turn_player;
+	infos.turn_id = (uint16_t)turn;
+	infos.turn_id_by_player[tp] = (uint16_t)((turn + 1) / 2);
+	infos.turn_id_by_player[1 - tp] = (uint16_t)(turn / 2);
+	return 0;
+}
+int32_t scriptlib::debug_get_count_limit_effects(lua_State *L) {
+	check_param_count(L, 1);
+	check_param(L, PARAM_TYPE_CARD, 1);
+	card* pcard = *(card**)lua_touserdata(L, 1);
+	std::vector<effect*> list;
+	for (auto& entry : pcard->indexer) {
+		effect* peffect = entry.first;
+		if (peffect->owner == pcard && peffect->is_flag(EFFECT_FLAG_COUNT_LIMIT))
+			list.push_back(peffect);
+	}
+	std::sort(list.begin(), list.end(), [](effect* lhs, effect* rhs) { return lhs->id < rhs->id; });
+	luaL_checkstack(L, (int)list.size(), nullptr);
+	for (auto& peffect : list)
+		interpreter::effect2value(L, peffect);
+	return (int32_t)list.size();
+}
+int32_t scriptlib::debug_get_effect_count_info(lua_State *L) {
+	check_param_count(L, 1);
+	check_param(L, PARAM_TYPE_EFFECT, 1);
+	effect* peffect = *(effect**)lua_touserdata(L, 1);
+	lua_pushinteger(L, peffect->count_limit_max);
+	lua_pushinteger(L, peffect->count_code);
+	lua_pushinteger(L, peffect->description);
+	lua_pushinteger(L, peffect->count_limit);
+	return 4;
+}
+
 static const struct luaL_Reg debuglib[] = {
 	{ "Message", scriptlib::debug_message },
 	{ "AddCard", scriptlib::debug_add_card },
@@ -213,6 +308,11 @@ static const struct luaL_Reg debuglib[] = {
 	{ "ReloadFieldEnd", scriptlib::debug_reload_field_end },
 	{ "SetAIName", scriptlib::debug_set_ai_name },
 	{ "ShowHint", scriptlib::debug_show_hint },
+	{ "SetActivityCount", scriptlib::debug_set_activity_count },
+	{ "SetSummonCount", scriptlib::debug_set_summon_count },
+	{ "SetTurnCount", scriptlib::debug_set_turn_count },
+	{ "GetCountLimitEffects", scriptlib::debug_get_count_limit_effects },
+	{ "GetEffectCountInfo", scriptlib::debug_get_effect_count_info },
 	{ nullptr, nullptr }
 };
 void scriptlib::open_debuglib(lua_State *L) {
